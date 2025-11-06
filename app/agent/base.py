@@ -18,41 +18,41 @@ class BaseAgent(BaseModel, ABC):
     """
 
     # Core attributes
-    name: str = Field(..., description="Unique name of the agent")
-    description: Optional[str] = Field(None, description="Optional agent description")
+    name: str = Field(..., description="Unique name of the agent")  # 代理的唯一名称
+    description: Optional[str] = Field(None, description="Optional agent description")  # 代理的额外描述
 
     # Prompts
     system_prompt: Optional[str] = Field(
-        None, description="System-level instruction prompt"
+        None, description="System-level instruction prompt"  # 系统级指令提示
     )
     next_step_prompt: Optional[str] = Field(
-        None, description="Prompt for determining next action"
+        None, description="Prompt for determining next action"  # 用于决定下一步操作的提示
     )
 
     # Dependencies
-    llm: LLM = Field(default_factory=LLM, description="Language model instance")
-    memory: Memory = Field(default_factory=Memory, description="Agent's memory store")
+    llm: LLM = Field(default_factory=LLM, description="Language model instance")  # 语言模型实例
+    memory: Memory = Field(default_factory=Memory, description="Agent's memory store")  # 代理的内存存储
     state: AgentState = Field(
-        default=AgentState.IDLE, description="Current agent state"
+        default=AgentState.IDLE, description="Current agent state"  # 代理的当前状态
     )
 
     # Execution control
-    max_steps: int = Field(default=10, description="Maximum steps before termination")
-    current_step: int = Field(default=0, description="Current step in execution")
+    max_steps: int = Field(default=10, description="Maximum steps before termination")  # 最大执行步数
+    current_step: int = Field(default=0, description="Current step in execution")  # 当前执行步数
 
-    duplicate_threshold: int = 2
+    duplicate_threshold: int = 2  # 检测重复消息的阈值
 
     class Config:
-        arbitrary_types_allowed = True
-        extra = "allow"  # Allow extra fields for flexibility in subclasses
+        arbitrary_types_allowed = True  # 允许任意类型
+        extra = "allow"  # 允许子类添加额外字段
 
     @model_validator(mode="after")
     def initialize_agent(self) -> "BaseAgent":
         """Initialize agent with default settings if not provided."""
         if self.llm is None or not isinstance(self.llm, LLM):
-            self.llm = LLM(config_name=self.name.lower())
+            self.llm = LLM(config_name=self.name.lower())  # 默认初始化语言模型
         if not isinstance(self.memory, Memory):
-            self.memory = Memory()
+            self.memory = Memory()  # 默认初始化内存
         return self
 
     @asynccontextmanager
@@ -72,14 +72,14 @@ class BaseAgent(BaseModel, ABC):
             raise ValueError(f"Invalid state: {new_state}")
 
         previous_state = self.state
-        self.state = new_state
+        self.state = new_state  # 切换到新状态
         try:
             yield
         except Exception as e:
-            self.state = AgentState.ERROR  # Transition to ERROR on failure
+            self.state = AgentState.ERROR  # 出错时切换到 ERROR 状态
             raise e
         finally:
-            self.state = previous_state  # Revert to previous state
+            self.state = previous_state  # 恢复之前的状态
 
     def update_memory(
         self,
@@ -100,16 +100,16 @@ class BaseAgent(BaseModel, ABC):
             ValueError: If the role is unsupported.
         """
         message_map = {
-            "user": Message.user_message,
-            "system": Message.system_message,
-            "assistant": Message.assistant_message,
-            "tool": lambda content, **kw: Message.tool_message(content, **kw),
+            "user": Message.user_message,  # 用户消息
+            "system": Message.system_message,  # 系统消息
+            "assistant": Message.assistant_message,  # 助手消息
+            "tool": lambda content, **kw: Message.tool_message(content, **kw),  # 工具消息
         }
 
         if role not in message_map:
             raise ValueError(f"Unsupported message role: {role}")
 
-        # Create message with appropriate parameters based on role
+        # 根据角色创建消息
         kwargs = {"base64_image": base64_image, **(kwargs if role == "tool" else {})}
         self.memory.add_message(message_map[role](content, **kwargs))
 
@@ -129,28 +129,28 @@ class BaseAgent(BaseModel, ABC):
             raise RuntimeError(f"Cannot run agent from state: {self.state}")
 
         if request:
-            self.update_memory("user", request)
+            self.update_memory("user", request)  # 将初始请求存入内存
 
         results: List[str] = []
-        async with self.state_context(AgentState.RUNNING):
+        async with self.state_context(AgentState.RUNNING):  # 切换到 RUNNING 状态
             while (
                 self.current_step < self.max_steps and self.state != AgentState.FINISHED
             ):
                 self.current_step += 1
                 logger.info(f"Executing step {self.current_step}/{self.max_steps}")
-                step_result = await self.step()
+                step_result = await self.step()  # 执行单步逻辑
 
-                # Check for stuck state
+                # 检查是否陷入循环
                 if self.is_stuck():
-                    self.handle_stuck_state()
+                    self.handle_stuck_state()  # 处理循环状态
 
                 results.append(f"Step {self.current_step}: {step_result}")
 
             if self.current_step >= self.max_steps:
                 self.current_step = 0
-                self.state = AgentState.IDLE
+                self.state = AgentState.IDLE  # 重置状态
                 results.append(f"Terminated: Reached max steps ({self.max_steps})")
-        await SANDBOX_CLIENT.cleanup()
+        await SANDBOX_CLIENT.cleanup()  # 清理沙箱环境
         return "\n".join(results) if results else "No steps executed"
 
     @abstractmethod
@@ -164,7 +164,7 @@ class BaseAgent(BaseModel, ABC):
         """Handle stuck state by adding a prompt to change strategy"""
         stuck_prompt = "\
         Observed duplicate responses. Consider new strategies and avoid repeating ineffective paths already attempted."
-        self.next_step_prompt = f"{stuck_prompt}\n{self.next_step_prompt}"
+        self.next_step_prompt = f"{stuck_prompt}\n{self.next_step_prompt}"  # 更新提示
         logger.warning(f"Agent detected stuck state. Added prompt: {stuck_prompt}")
 
     def is_stuck(self) -> bool:
@@ -176,14 +176,14 @@ class BaseAgent(BaseModel, ABC):
         if not last_message.content:
             return False
 
-        # Count identical content occurrences
+        # 统计重复消息数量
         duplicate_count = sum(
             1
             for msg in reversed(self.memory.messages[:-1])
             if msg.role == "assistant" and msg.content == last_message.content
         )
 
-        return duplicate_count >= self.duplicate_threshold
+        return duplicate_count >= self.duplicate_threshold  # 超过阈值则认为陷入循环
 
     @property
     def messages(self) -> List[Message]:
